@@ -1451,7 +1451,11 @@ static signed int fm_cdev_setup(struct fm *fm)
 		return ret;
 	}
 #ifndef FM_DEV_STATIC_ALLOC
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
+	plat->cls = class_create(FM_NAME);
+#else
 	plat->cls = class_create(THIS_MODULE, FM_NAME);
+#endif
 
 	if (IS_ERR(plat->cls)) {
 		ret = PTR_ERR(plat->cls);
@@ -1652,13 +1656,12 @@ static signed int mt_fm_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static signed int mt_fm_remove(struct platform_device *pdev)
+static void mt_fm_remove(struct platform_device *pdev)
 {
 	WCN_DBG(FM_NTC | MAIN, "%s\n", __func__);
 
 	fm_mod_destroy(g_fm);
 	g_fm = NULL;
-	return 0;
 }
 
 static struct platform_device *pr_fm_device;
@@ -1690,7 +1693,7 @@ static signed int mt_fm_init(void)
 	WCN_DBG(FM_NTC | MAIN, "%s\n", __func__);
 	if (test_bit(FM_DEINIT_BIT, &g_fm_module_flag)) {
 		WCN_DBG(FM_NTC | MAIN,
-			"mt_fm_exit does not finished yet\n", __func__);
+			"mt_fm_exit does not finished yet\n");
 		return -1;
 	}
 
