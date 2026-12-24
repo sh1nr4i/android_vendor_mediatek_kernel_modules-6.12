@@ -727,7 +727,11 @@ unsigned long kbase_mem_evictable_reclaim_count_objects(struct shrinker *s,
 	u64 now_ns;
 #endif /* CONFIG_MALI_MTK_JIT_RECLAIM_ANTITHRASHING */
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	kctx = s->private_data;
+#else
 	kctx = container_of(s, struct kbase_context, reclaim);
+#endif
 #if IS_ENABLED(CONFIG_MALI_MTK_JIT_RECLAIM_ANTITHRASHING)
 	kbdev = kctx->kbdev;
 	jit_reclaim_timeout_ns = kbdev->jit_reclaim_timeout_ms * 1000000ULL;
@@ -740,9 +744,15 @@ unsigned long kbase_mem_evictable_reclaim_count_objects(struct shrinker *s,
 
 #if !IS_ENABLED(CONFIG_MALI_MTK_DEBUG)
 	// avoid to report when shrinking for mtk_iova_dbg_alloc
+#if (KERNEL_VERSION(6, 0, 0) <= LINUX_VERSION_CODE)
+	WARN(!gfpflags_allow_blocking(sc->gfp_mask),
+	     "Shrinkers cannot be called for non-blocking allocations. Check kernel mm for problems. gfp_mask==%x\n",
+	     sc->gfp_mask);
+#else
 	WARN((sc->gfp_mask & __GFP_ATOMIC),
 	     "Shrinkers cannot be called for GFP_ATOMIC allocations. Check kernel mm for problems. gfp_mask==%x\n",
 	     sc->gfp_mask);
+#endif
 	WARN(in_atomic(),
 	     "Shrinker called whilst in atomic context. The caller must switch to using GFP_ATOMIC or similar. gfp_mask==%x\n",
 	     sc->gfp_mask);
@@ -816,7 +826,11 @@ unsigned long kbase_mem_evictable_reclaim_scan_objects(struct shrinker *s,
 	u64 now_ns;
 #endif /* CONFIG_MALI_MTK_JIT_RECLAIM_ANTITHRASHING */
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	kctx = s->private_data;
+#else
 	kctx = container_of(s, struct kbase_context, reclaim);
+#endif
 #if IS_ENABLED(CONFIG_MALI_MTK_JIT_RECLAIM_ANTITHRASHING)
 	kbdev = kctx->kbdev;
 	jit_reclaim_timeout_ns = kbdev->jit_reclaim_timeout_ms * 1000000ULL;
@@ -890,6 +904,17 @@ int kbase_mem_evictable_init(struct kbase_context *kctx)
 
 	atomic_set(&kctx->evict_nents, 0);
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	kctx->reclaim = shrinker_alloc(0, "mali-mem");
+	if (!kctx->reclaim)
+		return -ENOMEM;
+	kctx->reclaim->private_data = kctx;
+	kctx->reclaim->count_objects = kbase_mem_evictable_reclaim_count_objects;
+	kctx->reclaim->scan_objects = kbase_mem_evictable_reclaim_scan_objects;
+	kctx->reclaim->seeks = DEFAULT_SEEKS;
+	kctx->reclaim->batch = 0;
+	shrinker_register(kctx->reclaim);
+#else
 	kctx->reclaim.count_objects = kbase_mem_evictable_reclaim_count_objects;
 	kctx->reclaim.scan_objects = kbase_mem_evictable_reclaim_scan_objects;
 	kctx->reclaim.seeks = DEFAULT_SEEKS;
@@ -902,12 +927,20 @@ int kbase_mem_evictable_init(struct kbase_context *kctx)
 #else
 	register_shrinker(&kctx->reclaim);
 #endif
+#endif
 	return 0;
 }
 
 void kbase_mem_evictable_deinit(struct kbase_context *kctx)
 {
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	if (kctx->reclaim) {
+		shrinker_free(kctx->reclaim);
+		kctx->reclaim = NULL;
+	}
+#else
 	unregister_shrinker(&kctx->reclaim);
+#endif
 }
 
 /**
