@@ -201,6 +201,7 @@ static struct mutex kbase_probe_mutex;
 #endif
 
 #if defined(CONFIG_MALI_MTK_GPU_BM_JM)
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_SSPM_SUPPORT)
 static void get_rec_addr(void)
 {
 	int i;
@@ -219,6 +220,7 @@ static void get_rec_addr(void)
 
 	gpu_info_ref = (struct v1_data *)(uintptr_t)rec_virt_addr;
 }
+#endif /* CONFIG_MTK_TINYSYS_SSPM_SUPPORT */
 
 static int mtk_bandwith_resource_init(struct kbase_device *kbdev)
 {

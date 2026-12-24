@@ -1311,11 +1311,6 @@ struct kbase_device {
 	struct v1_data* v1;
 #endif /* CONFIG_MALI_MTK_GPU_BM_JM */
 
-#if defined(CONFIG_MALI_MTK_GPU_BM_JM)
-	struct job_status_qos job_status_addr;
-	struct v1_data* v1;
-#endif /* CONFIG_MALI_MTK_GPU_BM_JM */
-
 #if IS_ENABLED(CONFIG_MALI_MTK_LOG_BUFFER)
 	struct mtk_logbuffer_info logbuf_regular;
 	struct mtk_logbuffer_info logbuf_exception;
