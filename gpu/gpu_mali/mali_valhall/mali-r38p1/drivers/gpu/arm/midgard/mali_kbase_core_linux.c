@@ -95,6 +95,7 @@
 #include <linux/fs.h>
 #include <linux/uaccess.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/mm.h>
 #include <linux/compat.h>	/* is_compat_task/in_compat_syscall */
 #include <linux/mman.h>
@@ -510,18 +511,35 @@ int assign_irqs(struct kbase_device *kbdev)
 	pdev = to_platform_device(kbdev->dev);
 
 #if (KERNEL_VERSION(6, 0, 0) <= LINUX_VERSION_CODE)
-	/* 3 IRQ resources */
+	/* 3 IRQ resources matched by interrupt-names ("JOB", "MMU", "GPU") */
+	static const char *const irq_names[3] = {
+		[JOB_IRQ_TAG] = "JOB",
+		[MMU_IRQ_TAG] = "MMU",
+		[GPU_IRQ_TAG] = "GPU",
+	};
+	static const char *const irq_names_lc[3] = {
+		[JOB_IRQ_TAG] = "job",
+		[MMU_IRQ_TAG] = "mmu",
+		[GPU_IRQ_TAG] = "gpu",
+	};
+
 	for (i = 0; i < 3; i++) {
-		int irqtag;
-		int irq;
-		irq = platform_get_irq(pdev, i);
+		int irq = -ENOENT;
+
+#if IS_ENABLED(CONFIG_OF)
+		irq = platform_get_irq_byname_optional(pdev, irq_names[i]);
+		if (irq < 0)
+			irq = platform_get_irq_byname_optional(pdev, irq_names_lc[i]);
+#endif
+		if (irq < 0)
+			irq = platform_get_irq(pdev, i);
 		if (irq < 0) {
-			dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
+			dev_err(kbdev->dev, "No IRQ resource '%s' at index %d\n",
+				irq_names[i], i);
 			return -ENOENT;
 		}
-		irqtag = i;
-		kbdev->irqs[irqtag].irq = irq;
-		kbdev->irqs[irqtag].flags = IORESOURCE_IRQ & IRQF_TRIGGER_MASK;
+		kbdev->irqs[i].irq = irq;
+		kbdev->irqs[i].flags = irq_get_trigger_type(irq);
 	}
 #else
 	/* 3 IRQ resources */
