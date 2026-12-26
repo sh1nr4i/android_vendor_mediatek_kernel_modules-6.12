@@ -297,56 +297,7 @@ signed int __weak fm_rds_ops_unregister(struct fm_rds_interface *ri)
 	return -1;
 }
 
-signed int __weak mt6631_fm_low_ops_register(
-	struct fm_callback *cb, struct fm_basic_interface *bi)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-
-signed int __weak mt6631_fm_low_ops_unregister(struct fm_basic_interface *bi)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-
-signed int __weak mt6631_fm_rds_ops_register(
-	struct fm_basic_interface *bi, struct fm_rds_interface *ri)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-
-signed int __weak mt6631_fm_rds_ops_unregister(struct fm_rds_interface *ri)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-signed int __weak mt6635_fm_low_ops_register(
-	struct fm_callback *cb, struct fm_basic_interface *bi)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-
-signed int __weak mt6635_fm_low_ops_unregister(struct fm_basic_interface *bi)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-
-signed int __weak mt6635_fm_rds_ops_register(
-	struct fm_basic_interface *bi, struct fm_rds_interface *ri)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
-
-signed int __weak mt6635_fm_rds_ops_unregister(struct fm_rds_interface *ri)
-{
-	WCN_DBG(FM_NTC | CHIP, "default %s\n", __func__);
-	return -1;
-}
+/* Strong definitions are built in mt6631/mt6635 fm_lib/fm_rds; avoid __weak GOT reloc (311) under ThinLTO. */
 
 void register_fw_ops_init(void)
 {
