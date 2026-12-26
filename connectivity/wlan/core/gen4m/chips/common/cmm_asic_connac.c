@@ -1658,7 +1658,7 @@ uint8_t asicRxGetRcpiValueFromRxv(
 	if (ucRcpiValue < RCPI_MEASUREMENT_NOT_AVAILABLE)
 		return ucRcpiValue;
 
-	DBGLOG(RX, ERROR,
+	DBGLOG(RX, TRACE,
 	       "Invalid ucRcpiValue: %d\n", ucRcpiValue);
 	return 0;
 }
