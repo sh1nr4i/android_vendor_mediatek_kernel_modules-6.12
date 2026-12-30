@@ -84,6 +84,7 @@ void mtk_common_csf_debugfs_init(struct kbase_device *kbdev);
 
 int mtk_platform_pm_init(struct kbase_device *kbdev);
 void mtk_platform_pm_term(struct kbase_device *kbdev);
+void mtk_platform_pm_qos_update_freq(void);
 
 #if IS_ENABLED(CONFIG_MALI_MTK_ACP_DSU_REQ)
 #define REQ_DSU_POWER_ON (1)

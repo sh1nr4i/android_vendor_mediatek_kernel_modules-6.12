@@ -68,26 +68,44 @@ static void gpu_on_qos_release(struct work_struct *w)
 static DECLARE_DELAYED_WORK(gpu_on_qos_work, gpu_on_qos_release);
 
 /* called with g_mfg_lock held */
-static void gpu_on_qos_set(bool on)
+static void gpu_on_qos_apply_locked(void)
 {
 	int lat = gpu_on_latency_us;
 
+	if (!gpu_powered || !cpu_latency_qos_request_active(&gpu_on_qos))
+		return;
+	if (gpu_busy_latency_us > 0 &&
+	    gpufreq_get_cur_freq(TARGET_DEFAULT) >= (unsigned int)gpu_busy_freq_khz)
+		lat = gpu_busy_latency_us;
+	if (lat > 0 && lat != gpu_qos_cur) {
+		cpu_latency_qos_update_request(&gpu_on_qos, lat);
+		WRITE_ONCE(gpu_qos_cur, lat);
+	}
+}
+
+/* called with g_mfg_lock held */
+static void gpu_on_qos_set(bool on)
+{
 	gpu_powered = on;
 	if (!cpu_latency_qos_request_active(&gpu_on_qos))
 		return;
 	if (on) {
 		cancel_delayed_work(&gpu_on_qos_work);
-		if (gpu_busy_latency_us > 0 &&
-		    gpufreq_get_cur_freq(TARGET_DEFAULT) >= (unsigned int)gpu_busy_freq_khz)
-			lat = gpu_busy_latency_us;
-		if (lat > 0 && lat != gpu_qos_cur) {
-			cpu_latency_qos_update_request(&gpu_on_qos, lat);
-			WRITE_ONCE(gpu_qos_cur, lat);
-		}
+		gpu_on_qos_apply_locked();
 	} else {
 		mod_delayed_work(system_wq, &gpu_on_qos_work,
 				 msecs_to_jiffies(max(gpu_off_release_ms, 0)));
 	}
+}
+
+/* MUST NOT be called with g_mfg_lock or mfg_pm_lock held */
+void mtk_platform_pm_qos_update_freq(void)
+{
+	if (!READ_ONCE(gpu_powered))
+		return;
+	mutex_lock(&g_mfg_lock);
+	gpu_on_qos_apply_locked();
+	mutex_unlock(&g_mfg_lock);
 }
 
 enum gpu_dvfs_status_step {
