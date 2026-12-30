@@ -234,8 +234,13 @@ static int debug_mem_open(struct inode *i, struct file *file)
 	struct debug_mem_data *mem_data;
 	int ret;
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	if (!get_file_rcu((struct file __rcu **)&kctx->filp))
+		return -ENOENT;
+#else
 	if (get_file_rcu(kctx->filp) == 0)
 		return -ENOENT;
+#endif
 
 	/* Check if file was opened in write mode. GPU memory contents
 	 * are returned only when the file is not opened in write mode.

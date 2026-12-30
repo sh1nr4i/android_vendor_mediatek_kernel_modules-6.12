@@ -531,7 +531,11 @@ struct kbase_mem_pool {
 	u8                  group_id;
 	spinlock_t          pool_lock;
 	struct list_head    page_list;
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	struct shrinker     *reclaim;
+#else
 	struct shrinker     reclaim;
+#endif
 
 	struct kbase_mem_pool *next_pool;
 
@@ -1307,11 +1311,6 @@ struct kbase_device {
 	struct v1_data* v1;
 #endif /* CONFIG_MALI_MTK_GPU_BM_JM */
 
-#if defined(CONFIG_MALI_MTK_GPU_BM_JM)
-	struct job_status_qos job_status_addr;
-	struct v1_data* v1;
-#endif /* CONFIG_MALI_MTK_GPU_BM_JM */
-
 #if IS_ENABLED(CONFIG_MALI_MTK_LOG_BUFFER)
 	struct mtk_logbuffer_info logbuf_regular;
 	struct mtk_logbuffer_info logbuf_exception;
@@ -1896,7 +1895,11 @@ struct kbase_context {
 
 	struct kbase_mem_pool_group mem_pools;
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	struct shrinker         *reclaim;
+#else
 	struct shrinker         reclaim;
+#endif
 	struct list_head        evict_list;
 	atomic_t evict_nents;
 

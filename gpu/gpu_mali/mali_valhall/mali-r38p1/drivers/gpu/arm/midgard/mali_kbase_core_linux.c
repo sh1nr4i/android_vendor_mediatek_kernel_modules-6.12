@@ -95,6 +95,7 @@
 #include <linux/fs.h>
 #include <linux/uaccess.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/mm.h>
 #include <linux/compat.h>	/* is_compat_task/in_compat_syscall */
 #include <linux/mman.h>
@@ -200,6 +201,7 @@ static struct mutex kbase_probe_mutex;
 #endif
 
 #if defined(CONFIG_MALI_MTK_GPU_BM_JM)
+#if IS_ENABLED(CONFIG_MTK_TINYSYS_SSPM_SUPPORT)
 static void get_rec_addr(void)
 {
 	int i;
@@ -218,6 +220,7 @@ static void get_rec_addr(void)
 
 	gpu_info_ref = (struct v1_data *)(uintptr_t)rec_virt_addr;
 }
+#endif /* CONFIG_MTK_TINYSYS_SSPM_SUPPORT */
 
 static int mtk_bandwith_resource_init(struct kbase_device *kbdev)
 {
@@ -510,18 +513,35 @@ int assign_irqs(struct kbase_device *kbdev)
 	pdev = to_platform_device(kbdev->dev);
 
 #if (KERNEL_VERSION(6, 0, 0) <= LINUX_VERSION_CODE)
-	/* 3 IRQ resources */
+	/* 3 IRQ resources matched by interrupt-names ("JOB", "MMU", "GPU") */
+	static const char *const irq_names[3] = {
+		[JOB_IRQ_TAG] = "JOB",
+		[MMU_IRQ_TAG] = "MMU",
+		[GPU_IRQ_TAG] = "GPU",
+	};
+	static const char *const irq_names_lc[3] = {
+		[JOB_IRQ_TAG] = "job",
+		[MMU_IRQ_TAG] = "mmu",
+		[GPU_IRQ_TAG] = "gpu",
+	};
+
 	for (i = 0; i < 3; i++) {
-		int irqtag;
-		int irq;
-		irq = platform_get_irq(pdev, i);
+		int irq = -ENOENT;
+
+#if IS_ENABLED(CONFIG_OF)
+		irq = platform_get_irq_byname_optional(pdev, irq_names[i]);
+		if (irq < 0)
+			irq = platform_get_irq_byname_optional(pdev, irq_names_lc[i]);
+#endif
+		if (irq < 0)
+			irq = platform_get_irq(pdev, i);
 		if (irq < 0) {
-			dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
+			dev_err(kbdev->dev, "No IRQ resource '%s' at index %d\n",
+				irq_names[i], i);
 			return -ENOENT;
 		}
-		irqtag = i;
-		kbdev->irqs[irqtag].irq = irq;
-		kbdev->irqs[irqtag].flags = IORESOURCE_IRQ & IRQF_TRIGGER_MASK;
+		kbdev->irqs[i].irq = irq;
+		kbdev->irqs[i].flags = irq_get_trigger_type(irq);
 	}
 #else
 	/* 3 IRQ resources */
@@ -763,7 +783,9 @@ static int kbase_open(struct inode *inode, struct file *filp)
 	}
 
 	filp->private_data = kfile;
+#if (KERNEL_VERSION(6, 12, 0) > LINUX_VERSION_CODE)
 	filp->f_mode |= FMODE_UNSIGNED_OFFSET;
+#endif
 
 	return 0;
 
@@ -2481,6 +2503,9 @@ static unsigned long kbase_get_unmapped_area(struct file *const filp,
 
 static const struct file_operations kbase_fops = {
 	.owner = THIS_MODULE,
+#if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
+	.fop_flags = FOP_UNSIGNED_OFFSET,
+#endif
 	.open = kbase_open,
 	.release = kbase_release,
 	.read = kbase_read,
@@ -5778,6 +5803,19 @@ void kbase_sysfs_term(struct kbase_device *kbdev)
 	put_device(kbdev->dev);
 }
 
+#if (KERNEL_VERSION(6, 12, 0) <= LINUX_VERSION_CODE)
+static void kbase_platform_device_remove(struct platform_device *pdev)
+{
+	struct kbase_device *kbdev = to_kbase_device(&pdev->dev);
+
+	if (!kbdev)
+		return;
+
+	kbase_device_term(kbdev);
+	dev_set_drvdata(kbdev->dev, NULL);
+	kbase_device_free(kbdev);
+}
+#else
 static int kbase_platform_device_remove(struct platform_device *pdev)
 {
 	struct kbase_device *kbdev = to_kbase_device(&pdev->dev);
@@ -5791,6 +5829,7 @@ static int kbase_platform_device_remove(struct platform_device *pdev)
 
 	return 0;
 }
+#endif
 
 void kbase_backend_devfreq_term(struct kbase_device *kbdev)
 {

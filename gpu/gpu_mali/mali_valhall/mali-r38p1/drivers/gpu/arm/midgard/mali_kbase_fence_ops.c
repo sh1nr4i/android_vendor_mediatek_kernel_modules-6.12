@@ -93,11 +93,11 @@ const struct dma_fence_ops kbase_fence_ops = {
 	.get_driver_name = kbase_fence_get_driver_name,
 	.get_timeline_name = kbase_fence_get_timeline_name,
 	.enable_signaling = kbase_fence_enable_signaling,
-#if MALI_USE_CSF
+#if (KERNEL_VERSION(6, 18, 0) > LINUX_VERSION_CODE)
 	.fence_value_str = kbase_fence_fence_value_str,
-	.release = kbase_fence_release
-#else
-	.fence_value_str = kbase_fence_fence_value_str
+#endif
+#if MALI_USE_CSF
+	.release = kbase_fence_release,
 #endif
 };
 

@@ -339,7 +339,11 @@ static unsigned long kbase_mem_pool_reclaim_count_objects(struct shrinker *s,
 	struct kbase_mem_pool *pool;
 	size_t pool_size;
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	pool = s->private_data;
+#else
 	pool = container_of(s, struct kbase_mem_pool, reclaim);
+#endif
 
 	kbase_mem_pool_lock(pool);
 	if (pool->dont_reclaim && !pool->dying) {
@@ -358,7 +362,11 @@ static unsigned long kbase_mem_pool_reclaim_scan_objects(struct shrinker *s,
 	struct kbase_mem_pool *pool;
 	unsigned long freed;
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	pool = s->private_data;
+#else
 	pool = container_of(s, struct kbase_mem_pool, reclaim);
+#endif
 
 	kbase_mem_pool_lock(pool);
 	if (pool->dont_reclaim && !pool->dying) {
@@ -400,6 +408,17 @@ int kbase_mem_pool_init(struct kbase_mem_pool *pool,
 	spin_lock_init(&pool->pool_lock);
 	INIT_LIST_HEAD(&pool->page_list);
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	pool->reclaim = shrinker_alloc(0, "mali-pool");
+	if (!pool->reclaim)
+		return -ENOMEM;
+	pool->reclaim->private_data = pool;
+	pool->reclaim->count_objects = kbase_mem_pool_reclaim_count_objects;
+	pool->reclaim->scan_objects = kbase_mem_pool_reclaim_scan_objects;
+	pool->reclaim->seeks = DEFAULT_SEEKS;
+	pool->reclaim->batch = 0;
+	shrinker_register(pool->reclaim);
+#else
 	pool->reclaim.count_objects = kbase_mem_pool_reclaim_count_objects;
 	pool->reclaim.scan_objects = kbase_mem_pool_reclaim_scan_objects;
 	pool->reclaim.seeks = DEFAULT_SEEKS;
@@ -411,6 +430,7 @@ int kbase_mem_pool_init(struct kbase_mem_pool *pool,
 	register_shrinker(&pool->reclaim, "");
 #else
 	register_shrinker(&pool->reclaim);
+#endif
 #endif
 
 	pool_dbg(pool, "initialized\n");
@@ -436,7 +456,14 @@ void kbase_mem_pool_term(struct kbase_mem_pool *pool)
 
 	pool_dbg(pool, "terminate()\n");
 
+#if (KERNEL_VERSION(6, 7, 0) <= LINUX_VERSION_CODE)
+	if (pool->reclaim) {
+		shrinker_free(pool->reclaim);
+		pool->reclaim = NULL;
+	}
+#else
 	unregister_shrinker(&pool->reclaim);
+#endif
 
 	kbase_mem_pool_lock(pool);
 	pool->max_size = 0;

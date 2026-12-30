@@ -446,7 +446,9 @@ INT32 wmt_dev_rx_timeout(P_OSAL_EVENT pEvent)
 INT32 wmt_dev_patch_get(PUINT8 pPatchName, osal_firmware **ppPatch)
 {
 	INT32 iRet = -1;
+	INT32 retry = 0;
 	osal_firmware *fw = NULL;
+	struct device *fw_dev = !IS_ERR_OR_NULL(wmt_dev) ? wmt_dev : NULL;
 
 	if (!ppPatch) {
 		WMT_ERR_FUNC("invalid ppBufptr!\n");
@@ -454,14 +456,18 @@ INT32 wmt_dev_patch_get(PUINT8 pPatchName, osal_firmware **ppPatch)
 	}
 	*ppPatch = NULL;
 	do {
-		iRet = request_firmware((const struct firmware **)&fw, pPatchName, NULL);
-		if (iRet == -EAGAIN) {
-			WMT_ERR_FUNC("failed to open or read!(%s), retry again!\n", pPatchName);
-			osal_sleep_ms(100);
+		iRet = request_firmware((const struct firmware **)&fw, pPatchName, fw_dev);
+		if (iRet == -EAGAIN || (iRet == -ENOENT && retry < 10)) {
+			WMT_ERR_FUNC("failed to open or read!(%s) ret=%d, retry=%d!\n",
+				     pPatchName, iRet, retry);
+			osal_sleep_ms(200);
+			retry++;
+			continue;
 		}
-	} while (iRet == -EAGAIN);
+		break;
+	} while (retry < 15);
 	if (iRet != 0) {
-		WMT_ERR_FUNC("failed to open or read!(%s)\n", pPatchName);
+		WMT_ERR_FUNC("failed to open or read!(%s) ret=%d\n", pPatchName, iRet);
 		release_firmware(fw);
 		return -1;
 	}
