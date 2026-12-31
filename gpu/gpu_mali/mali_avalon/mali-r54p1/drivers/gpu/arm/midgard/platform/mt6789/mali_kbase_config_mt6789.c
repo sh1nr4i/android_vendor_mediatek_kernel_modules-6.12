@@ -49,6 +49,10 @@ MODULE_PARM_DESC(gpu_busy_freq_khz, "GPU frequency from which gpu_busy_latency_u
 static struct pm_qos_request gpu_on_qos;
 static int gpu_qos_cur = PM_QOS_DEFAULT_VALUE;
 static bool gpu_powered;
+static bool gpu_qos_suspended_active;
+static bool gpu_mfg_power_off_enable;
+module_param(gpu_mfg_power_off_enable, bool, 0644);
+MODULE_PARM_DESC(gpu_mfg_power_off_enable, "Allow powering off MFG domain on GPU idle (experimental, default N)");
 static int gpu_off_release_ms = 100;
 module_param(gpu_off_release_ms, int, 0644);
 MODULE_PARM_DESC(gpu_off_release_ms, "keep the latency limit this long after GPU power-off, ms");
@@ -68,26 +72,44 @@ static void gpu_on_qos_release(struct work_struct *w)
 static DECLARE_DELAYED_WORK(gpu_on_qos_work, gpu_on_qos_release);
 
 /* called with g_mfg_lock held */
-static void gpu_on_qos_set(bool on)
+static void gpu_on_qos_apply_locked(void)
 {
 	int lat = gpu_on_latency_us;
 
+	if (!gpu_powered || !cpu_latency_qos_request_active(&gpu_on_qos))
+		return;
+	if (gpu_busy_latency_us > 0 &&
+	    gpufreq_get_cur_freq(TARGET_DEFAULT) >= (unsigned int)gpu_busy_freq_khz)
+		lat = gpu_busy_latency_us;
+	if (lat > 0 && lat != gpu_qos_cur) {
+		cpu_latency_qos_update_request(&gpu_on_qos, lat);
+		WRITE_ONCE(gpu_qos_cur, lat);
+	}
+}
+
+/* called with g_mfg_lock held */
+static void gpu_on_qos_set(bool on)
+{
 	gpu_powered = on;
 	if (!cpu_latency_qos_request_active(&gpu_on_qos))
 		return;
 	if (on) {
 		cancel_delayed_work(&gpu_on_qos_work);
-		if (gpu_busy_latency_us > 0 &&
-		    gpufreq_get_cur_freq(TARGET_DEFAULT) >= (unsigned int)gpu_busy_freq_khz)
-			lat = gpu_busy_latency_us;
-		if (lat > 0 && lat != gpu_qos_cur) {
-			cpu_latency_qos_update_request(&gpu_on_qos, lat);
-			WRITE_ONCE(gpu_qos_cur, lat);
-		}
+		gpu_on_qos_apply_locked();
 	} else {
 		mod_delayed_work(system_wq, &gpu_on_qos_work,
 				 msecs_to_jiffies(max(gpu_off_release_ms, 0)));
 	}
+}
+
+/* MUST NOT be called with g_mfg_lock or mfg_pm_lock held */
+void mtk_platform_pm_qos_update_freq(void)
+{
+	if (!READ_ONCE(gpu_powered))
+		return;
+	mutex_lock(&g_mfg_lock);
+	gpu_on_qos_apply_locked();
+	mutex_unlock(&g_mfg_lock);
 }
 
 enum gpu_dvfs_status_step {
@@ -182,8 +204,12 @@ static int pm_callback_power_on_nolock(struct kbase_device *kbdev)
 
 static void pm_callback_power_off_nolock(struct kbase_device *kbdev)
 {
-	/* Keep MFG powered on during bringup to prevent AXI bus hang / WDT reset on GPU idle */
-	return;
+	/*
+	 * Keep MFG powered on by default to avoid AXI bus hang / WDT reset on
+	 * GPU idle until validated on hardware; toggle via module param to test.
+	 */
+	if (!gpu_mfg_power_off_enable)
+		return;
 #if defined(CONFIG_MTK_GPUFREQ_V2)
 	if (mtk_common_gpufreq_bringup())
 		return;
@@ -238,6 +264,7 @@ static int pm_callback_power_on(struct kbase_device *kbdev)
 	int ret = 0;
 
 	mutex_lock(&g_mfg_lock);
+	gpu_qos_suspended_active = false;
 	gpu_on_qos_set(true);
 	ret = pm_callback_power_on_nolock(kbdev);
 #if IS_ENABLED(CONFIG_MTK_GPU_SWPM_SUPPORT)
@@ -255,6 +282,7 @@ static void pm_callback_power_off(struct kbase_device *kbdev)
 	MTKGPUPower_model_suspend();
 #endif
 	pm_callback_power_off_nolock(kbdev);
+	gpu_qos_suspended_active = false;
 	gpu_on_qos_set(false);
 	mutex_unlock(&g_mfg_lock);
 }
@@ -267,6 +295,20 @@ static void pm_callback_power_suspend(struct kbase_device *kbdev)
 
 	gpu_dvfs_status_footprint(GPU_DVFS_STATUS_STEP_E);
 
+	/*
+	 * power_suspend_callback can run without a preceding power_off_callback.
+	 * Release cpu_latency_qos immediately so CPUs can enter deep idle/suspend.
+	 */
+	if (gpu_powered)
+		gpu_qos_suspended_active = true;
+	gpu_powered = false;
+	cancel_delayed_work(&gpu_on_qos_work);
+	if (cpu_latency_qos_request_active(&gpu_on_qos) &&
+	    gpu_qos_cur != PM_QOS_DEFAULT_VALUE) {
+		cpu_latency_qos_update_request(&gpu_on_qos, PM_QOS_DEFAULT_VALUE);
+		WRITE_ONCE(gpu_qos_cur, PM_QOS_DEFAULT_VALUE);
+	}
+
 	mutex_unlock(&g_mfg_lock);
 }
 
@@ -277,6 +319,12 @@ static void pm_callback_power_resume(struct kbase_device *kbdev)
 	dev_info(kbdev->dev, "GPU PM Callback - Resume");
 
 	gpu_dvfs_status_footprint(GPU_DVFS_STATUS_STEP_F);
+
+	if (gpu_qos_suspended_active) {
+		gpu_qos_suspended_active = false;
+		if (!gpu_powered)
+			gpu_on_qos_set(true);
+	}
 
 	mutex_unlock(&g_mfg_lock);
 }

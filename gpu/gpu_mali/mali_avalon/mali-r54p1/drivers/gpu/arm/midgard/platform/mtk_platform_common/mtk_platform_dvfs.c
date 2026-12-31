@@ -71,6 +71,8 @@ void mtk_common_ged_dvfs_commit(unsigned long ui32NewFreqID,
 	if (!IS_ERR_OR_NULL(kbdev)) {
 		if (kbdev->pm.backend.gpu_ready) {
 			ret = mtk_common_gpufreq_commit(ui32NewFreqID);
+			if (ret == 0)
+				mtk_platform_pm_qos_update_freq();
 			if (pbCommited) {
 				*pbCommited = (ret == 0) ? true : false;
 			}
